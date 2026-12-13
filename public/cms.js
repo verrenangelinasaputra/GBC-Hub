@@ -200,7 +200,7 @@ function buildKasKeluarHtml(vouchers, buktiPages, meta, options) {
         <header class="brand">
           <div>
             <b>${escapeHtml(v.entity)}</b>
-            <small>${escapeHtml(meta.kindLabel)} · GBC Cash Management</small>
+            <small>${escapeHtml(meta.kindLabel)} · GBC Expense Management</small>
           </div>
           <div class="doc-title">Pembayaran</div>
         </header>
@@ -2385,7 +2385,7 @@ function renderKasPage(root, kind, layout = "form") {
     </div>
     <div class="kas-layout${showHistory && !showForm ? " kas-layout-single" : ""}">
       ${showForm ? `<article class="panel primary-shortcut" id="txFormPanel">
-        <div class="form-title"><span class="feature-icon">＋</span><div><h3>${escapeHtml(formTitle)}</h3><p>GBC Cash Management — pertanyaan selaras formulir resmi.</p></div></div>
+        <div class="form-title"><span class="feature-icon">＋</span><div><h3>${escapeHtml(formTitle)}</h3><p>GBC Expense Management — pertanyaan selaras formulir resmi.</p></div></div>
         ${canSubmit ? "" : '<div class="inline-message">Anda belum punya akses input halaman ini. Hubungi admin untuk mengaktifkan Kas Kecil dan/atau Bank.</div>'}
         ${
           canSubmit

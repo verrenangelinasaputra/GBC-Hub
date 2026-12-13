@@ -2,7 +2,7 @@
   "name": "gbc-expense-hub",
   "version": "1.0.0",
   "private": true,
-  "description": "Standalone GBC Expense Hub with Google Sheets/Drive integration",
+  "description": "Standalone GBC Expense Management with Google Sheets/Drive integration",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"
