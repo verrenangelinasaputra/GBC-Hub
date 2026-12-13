@@ -41,8 +41,12 @@ const EXPENSE_CATEGORIES = [
   "Pajak PPh & PPn",
   "Pengambilan Dana Bank",
   "Pengambilan Kas Kecil",
-  "Setoran Modal"
+  "Setoran Modal",
+  "Tarik Tunai"
 ];
+
+/** Hanya di form / validasi Bank (Kas Besar). */
+const KAS_BESAR_ONLY_CATEGORIES = ["Tarik Tunai"];
 
 const OTHER_CATEGORY = "Beban lainnya";
 
@@ -123,7 +127,9 @@ function formOptionsForKind(kind) {
       ? "Formulir untuk mencatat transaksi pengeluaran perusahaan yang dibayarkan melalui rekening bank."
       : "Formulir untuk mencatat transaksi pengeluaran perusahaan yang dibayarkan melalui kas kecil.",
     entities: ENTITIES,
-    categories: EXPENSE_CATEGORIES,
+    categories: isBesar
+      ? EXPENSE_CATEGORIES
+      : EXPENSE_CATEGORIES.filter(c => !KAS_BESAR_ONLY_CATEGORIES.includes(c)),
     sumberDana: isBesar ? SUMBER_DANA_BANK : SUMBER_DANA_KAS_KECIL,
     sumberDanaLabel: isBesar ? "8. Sumber Dana Bank" : "8. Sumber Dana Kas Kecil",
     maxBuktiFiles: 5,
@@ -134,6 +140,7 @@ function formOptionsForKind(kind) {
 module.exports = {
   ENTITIES,
   EXPENSE_CATEGORIES,
+  KAS_BESAR_ONLY_CATEGORIES,
   OTHER_CATEGORY,
   SUMBER_DANA_BANK,
   SUMBER_DANA_KAS_KECIL,

@@ -124,6 +124,19 @@ body.confirm-modal-open{overflow:hidden}
 .bukti-steps li{margin:4px 0}
 .form-grid input,.form-grid select,.form-grid textarea{width:100%;border:1px solid #dfe5ef;border-radius:8px;padding:10px 12px;background:#fff;min-width:0}
 .form-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:6px}
+.form-options-groups{display:grid;gap:14px}
+.form-options-group{padding:14px 16px;background:#f8faff;border:1px solid #e3e9f8;border-radius:12px}
+.form-options-group-title{margin:0 0 12px;font:700 15px Manrope;color:#34415a}
+.form-options-list{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.form-options-row{display:grid;grid-template-columns:auto 1fr 64px auto;gap:8px;align-items:center}
+.form-options-active{font-size:12px;color:#53617a;white-space:nowrap;display:flex;align-items:center;gap:6px}
+.form-options-label,.form-options-sort{width:100%;border:1px solid #dfe5ef;border-radius:8px;padding:8px 10px;font-size:13px}
+.form-options-sort{padding:8px 6px;text-align:center}
+.form-options-add{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.form-options-add-input{flex:1;min-width:160px;border:1px solid #dfe5ef;border-radius:8px;padding:8px 10px}
+@media (max-width:640px){
+.form-options-row{grid-template-columns:1fr;gap:6px}
+}
 .table-filters{align-items:end;margin-bottom:12px}
 .table-filters input,.table-filters select{min-width:0;width:auto;flex:1}
 .sheet-filter{background:#f8faff;border:1px solid #e3e9f8;border-radius:14px;padding:16px 18px;margin-bottom:14px}

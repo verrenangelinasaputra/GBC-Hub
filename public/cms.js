@@ -913,6 +913,7 @@ function routeInfo() {
   if (p.includes("/owner/business-units")) return { view: "ownerBu", kind: null, title: "Business Unit" };
   if (p.includes("/owner/dashboard")) return { view: "dashboard", kind: null, title: "Dashboard Owner" };
   if (p.includes("/admin/user-access")) return { view: "userAccess", kind: null, title: "User Access" };
+  if (p.includes("/admin/form-options")) return { view: "formOptions", kind: null, title: "Opsi Form" };
   if (p.includes("/member/welcome")) return { view: "memberWelcome", kind: null, title: "Selamat datang" };
   if (p.includes("/kas-besar/revisi")) {
     return { view: "kas", kind: "kas_besar", layout: "revisi", title: "Bank — Revisi data" };
@@ -1052,10 +1053,12 @@ function navItems() {
   } else if (role === "super_admin") {
     if (kb) items.push(kb);
     if (kk) items.push(kk);
+    items.push({ href: "/admin/form-options", label: "Opsi Form", icon: "☰" });
     items.push({ href: "/admin/user-access", label: "User Access", icon: "◎" });
   } else if (role === "admin") {
     if (kb) items.push(kb);
     if (kk) items.push(kk);
+    items.push({ href: "/admin/form-options", label: "Opsi Form", icon: "☰" });
     items.push({ href: "/admin/user-access", label: "User Access", icon: "◎" });
   } else if (role === "member") {
     if (kk) items.push(kk);
@@ -3573,6 +3576,167 @@ function renderUserScopePanel(title, prefix, catalog, user) {
   </section>`;
 }
 
+const FORM_OPTION_GROUP_LABELS = {
+  entities: "Entitas pengeluaran",
+  category_kas_besar: "Kategori — Bank",
+  category_kas_kecil: "Kategori — Kas Kecil",
+  sumber_dana_kas_besar: "Sumber dana — Bank",
+  sumber_dana_kas_kecil: "Sumber dana — Kas Kecil"
+};
+const FORM_OPTION_GROUP_ORDER = Object.keys(FORM_OPTION_GROUP_LABELS);
+
+function formOptionsRowHtml(row, index) {
+  const id = `fo-${index}`;
+  return `<li class="form-options-row" data-row-id="${id}">
+    <label class="form-options-active"><input type="checkbox" data-fo-active ${row.active ? "checked" : ""}> Aktif</label>
+    <input type="text" class="form-options-label" data-fo-label value="${escapeHtml(row.label)}" maxlength="200">
+    <input type="hidden" data-fo-group value="${escapeHtml(row.group)}">
+    <input type="number" class="form-options-sort" data-fo-sort value="${Number(row.sort) || 1}" min="1" title="Urutan">
+    <button type="button" class="btn btn-soft btn-sm form-options-remove" data-fo-remove aria-label="Hapus baris">Hapus</button>
+  </li>`;
+}
+
+function formOptionsGroupSection(group, rows) {
+  const groupRows = rows
+    .filter(r => r.group === group)
+    .sort((a, b) => (a.sort || 0) - (b.sort || 0) || String(a.label).localeCompare(b.label, "id"));
+  return `<section class="form-options-group panel-inset" data-fo-section="${escapeHtml(group)}">
+    <h3 class="form-options-group-title">${escapeHtml(FORM_OPTION_GROUP_LABELS[group] || group)}</h3>
+    <ul class="form-options-list">${groupRows.map((r, i) => formOptionsRowHtml(r, `${group}-${i}`)).join("")}</ul>
+    <div class="form-options-add">
+      <input type="text" class="form-options-add-input" data-fo-add-input="${escapeHtml(group)}" placeholder="Tambah opsi baru…" maxlength="200">
+      <button type="button" class="btn btn-soft btn-sm" data-fo-add="${escapeHtml(group)}">+ Tambah</button>
+    </div>
+  </section>`;
+}
+
+function collectFormOptionsRowsFromDom() {
+  const rows = [];
+  document.querySelectorAll(".form-options-row").forEach(el => {
+    const group = el.querySelector("[data-fo-group]")?.value;
+    const label = String(el.querySelector("[data-fo-label]")?.value || "").trim();
+    const sort = Number(el.querySelector("[data-fo-sort]")?.value) || 1;
+    const active = !!el.querySelector("[data-fo-active]")?.checked;
+    if (group && label) rows.push({ group, label, sort, active });
+  });
+  return rows;
+}
+
+async function renderFormOptions(root) {
+  const role = state.user?.role;
+  if (role !== "admin" && role !== "super_admin") {
+    root.innerHTML = '<div class="inline-message error">Hanya admin yang dapat mengubah opsi form.</div>';
+    return;
+  }
+  root.innerHTML = `
+    <div class="page-heading"><small>ADMIN</small><h1>Opsi dropdown form</h1>
+      <p>Ubah entitas, kategori, dan sumber dana untuk form Bank &amp; Kas Kecil. Data disimpan di tab spreadsheet hub <strong>Form Options</strong>. Opsi nonaktif tidak muncul di form baru; data lama tetap bisa direvisi.</p>
+    </div>
+    <article class="panel">
+      <div id="formOptionsMsg" class="inline-message hidden" aria-live="polite"></div>
+      <p id="formOptionsMeta" class="form-hint"></p>
+      <div id="formOptionsGroups" class="form-options-groups">Memuat…</div>
+      <div class="form-actions" style="margin-top:16px">
+        <button type="button" class="btn btn-primary" id="formOptionsSave">Simpan ke spreadsheet</button>
+        <button type="button" class="btn btn-soft" id="formOptionsReload">Muat ulang</button>
+      </div>
+      <p id="formOptionsHubLink" class="login-foot" style="margin-top:12px"></p>
+    </article>`;
+  const msg = $("#formOptionsMsg");
+  const groupsEl = $("#formOptionsGroups");
+  const meta = $("#formOptionsMeta");
+  const link = $("#formOptionsHubLink");
+
+  const showMsg = (text, ok) => {
+    msg.textContent = text;
+    msg.className = ok ? "inline-message success" : "inline-message error";
+    msg.classList.remove("hidden");
+  };
+
+  const paint = data => {
+    const rows = data.rows || [];
+    meta.textContent = `Sumber: ${data.source || "—"} · Tab: ${data.tabName || "Form Options"}`;
+    if (data.hubUrl) {
+      link.innerHTML = `<a href="${escapeHtml(data.hubUrl)}" target="_blank" rel="noopener">Buka spreadsheet hub (edit manual tab Form Options) ↗</a>`;
+    }
+    groupsEl.innerHTML = FORM_OPTION_GROUP_ORDER.map(g => formOptionsGroupSection(g, rows)).join("");
+  };
+
+  const load = async (refresh = false) => {
+    groupsEl.textContent = "Memuat…";
+    msg.classList.add("hidden");
+    const q = refresh ? "?refresh=1" : "";
+    const data = await api(`/api/admin/form-options${q}`);
+    paint(data);
+  };
+
+  groupsEl.addEventListener("click", e => {
+    const addBtn = e.target.closest("[data-fo-add]");
+    if (addBtn) {
+      const group = addBtn.getAttribute("data-fo-add");
+      const input = groupsEl.querySelector(`[data-fo-add-input="${group}"]`);
+      const label = String(input?.value || "").trim();
+      if (!label) return;
+      const section = groupsEl.querySelector(`[data-fo-section="${group}"] .form-options-list`);
+      const rows = collectFormOptionsRowsFromDom().filter(r => r.group === group);
+      const sort = rows.length + 1;
+      section?.insertAdjacentHTML(
+        "beforeend",
+        formOptionsRowHtml({ group, label, sort, active: true }, `${group}-new-${Date.now()}`)
+      );
+      if (input) input.value = "";
+      return;
+    }
+    const rm = e.target.closest("[data-fo-remove]");
+    if (rm) rm.closest(".form-options-row")?.remove();
+  });
+
+  $("#formOptionsReload").addEventListener("click", () => load(true).catch(err => showMsg(err.message, false)));
+  $("#formOptionsSave").addEventListener("click", async () => {
+    const rows = collectFormOptionsRowsFromDom();
+    $("#formOptionsSave").disabled = true;
+    try {
+      const data = await api("/api/admin/form-options", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ rows })
+      });
+      showMsg(data.message || "Tersimpan.", true);
+      toast("Opsi form diperbarui.");
+      paint(data);
+      if (data.catalog) {
+        state.entities = data.catalog.entities || state.entities;
+        state.categories = {
+          kasBesar: data.catalog.categories?.kasBesar || state.categories.kasBesar,
+          kasKecil: data.catalog.categories?.kasKecil || state.categories.kasKecil
+        };
+        if (state.formOptions?.kas_besar) {
+          state.formOptions.kas_besar.entities = data.catalog.entities;
+          state.formOptions.kas_besar.categories = data.catalog.categories?.kasBesar;
+          state.formOptions.kas_besar.sumberDana = data.catalog.sumberDana?.kasBesar;
+        }
+        if (state.formOptions?.kas_kecil) {
+          state.formOptions.kas_kecil.entities = data.catalog.entities;
+          state.formOptions.kas_kecil.categories = data.catalog.categories?.kasKecil;
+          state.formOptions.kas_kecil.sumberDana = data.catalog.sumberDana?.kasKecil;
+        }
+      }
+    } catch (err) {
+      showMsg(err.message, false);
+      toast(err.message);
+    } finally {
+      $("#formOptionsSave").disabled = false;
+    }
+  });
+
+  try {
+    await load(false);
+  } catch (err) {
+    groupsEl.innerHTML = "";
+    showMsg(err.message, false);
+  }
+}
+
 async function renderUserAccess(root) {
   root.innerHTML = `
     <div class="page-heading"><small>ADMIN</small><h1>User Access</h1>
@@ -3732,6 +3896,7 @@ function renderApp() {
   else if (info.view === "ownerBu") renderOwnerBusinessUnits(root);
   else if (info.view === "memberWelcome") renderMemberWelcome(root);
   else if (info.view === "userAccess") renderUserAccess(root);
+  else if (info.view === "formOptions") renderFormOptions(root);
   else if (info.view === "kasDashboard") renderKindDashboard(root, info.kind);
   else if (info.view === "kas") renderKasPage(root, info.kind, info.layout || "form");
   else root.innerHTML = '<div class="inline-message error">Halaman tidak dikenali.</div>';

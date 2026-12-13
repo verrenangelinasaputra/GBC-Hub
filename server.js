@@ -56,8 +56,15 @@ const {
   serviceAccountEmailForHelp
 } = require("./lib/sheets");
 const { compileAllRecap } = require("./lib/compileRecap");
-const { ENTITIES } = require("./config/hubForm");
-const { formOptionsForKind, EXPENSE_CATEGORIES, OTHER_CATEGORY } = require("./config/formDefinitions");
+const { OTHER_CATEGORY } = require("./config/formDefinitions");
+const {
+  loadFormOptionsCatalog,
+  saveFormOptionsCatalog,
+  hubFormOptionsTabUrl,
+  FORM_OPTIONS_TAB,
+  categoryValid,
+  listValid
+} = require("./lib/formOptionsCatalog");
 const {
   filterFormOptionsForUser,
   validateMemberScopeForSubmit,
@@ -171,11 +178,22 @@ function normalizeTransactionBody(body) {
   };
 }
 
-function validateTransactionPayload(payload, kind, files = [], driveUploadReady = false) {
+function validateTransactionPayload(
+  payload,
+  kind,
+  files = [],
+  driveUploadReady = false,
+  catalog,
+  opts = {}
+) {
+  const allowInactive = !!opts.allowInactiveOptions;
   if (!payload.tanggal) return "Tanggal pengeluaran wajib diisi.";
   if (!payload.entitas) return "Entitas wajib dipilih.";
+  if (!listValid(kind, "entities", payload.entitas, catalog, { allowInactive })) {
+    return "Entitas tidak valid. Pilih dari daftar.";
+  }
   if (!payload.category) return "Kategori wajib dipilih.";
-  if (!EXPENSE_CATEGORIES.includes(payload.category)) {
+  if (!categoryValid(kind, payload.category, catalog, { allowInactive })) {
     return "Kategori tidak valid. Ketik lalu pilih dari daftar.";
   }
   if (payload.category === OTHER_CATEGORY && String(payload.categoryOther || "").length < 2) {
@@ -189,6 +207,12 @@ function validateTransactionPayload(payload, kind, files = [], driveUploadReady 
     return kind === "kas_besar"
       ? "Sumber Dana Bank wajib dipilih."
       : "Sumber Dana Kas Kecil wajib dipilih.";
+  }
+  const sumberKey = kind === "kas_besar" ? "sumber_kas_besar" : "sumber_kas_kecil";
+  if (!listValid(kind, sumberKey, payload.sumberDana, catalog, { allowInactive })) {
+    return kind === "kas_besar"
+      ? "Sumber Dana Bank tidak valid. Pilih dari daftar."
+      : "Sumber Dana Kas Kecil tidak valid. Pilih dari daftar.";
   }
   if (!payload.pic) return "Nama PIC wajib diisi.";
   const hasFiles = files.length > 0;
@@ -464,7 +488,8 @@ const appPages = [
   "/super-admin/kas-besar/revisi",
   "/member/kas-kecil/revisi",
   "/member/kas-besar/revisi",
-  "/admin/user-access"
+  "/admin/user-access",
+  "/admin/form-options"
 ];
 for (const route of appPages) {
   app.get(route, requireAuthPage, (_req, res) => {
@@ -511,7 +536,7 @@ app.get("/", (req, res) => {
 
 app.get("/api/me", async (req, res) => {
   const session = sessionFor(req);
-  const categories = loadCategories();
+  const { catalog } = await loadFormOptionsCatalog();
   if (!session) {
     return res.json({
       authenticated: false,
@@ -542,11 +567,14 @@ app.get("/api/me", async (req, res) => {
     csrf: session.csrf,
     permissions: permissionsForUser(user),
     links: EXTERNAL_LINKS,
-    categories,
-    entities: ENTITIES,
+    categories: {
+      kasBesar: catalog.categories.kasBesar,
+      kasKecil: catalog.categories.kasKecil
+    },
+    entities: catalog.entities,
     formOptions: {
-      kas_besar: filterFormOptionsForUser(user, "kas_besar"),
-      kas_kecil: filterFormOptionsForUser(user, "kas_kecil")
+      kas_besar: filterFormOptionsForUser(user, "kas_besar", catalog),
+      kas_kecil: filterFormOptionsForUser(user, "kas_kecil", catalog)
     },
     driveUpload,
     driveUploadReady: driveUpload.ready,
@@ -864,8 +892,14 @@ app.post("/api/auth/forgot-password/reset", async (req, res) => {
 
 app.get("/api/admin/users", requireAuth, requireRoles("admin", "super_admin"), async (req, res) => {
   try {
+    const { catalog } = await loadFormOptionsCatalog();
     const users = await listMembersForAdmin();
-    res.json({ ok: true, users, catalog: accessCatalogForAdmin(), registryUrl: registrySpreadsheetUrl() });
+    res.json({
+      ok: true,
+      users,
+      catalog: accessCatalogForAdmin(catalog),
+      registryUrl: registrySpreadsheetUrl()
+    });
   } catch (e) {
     console.error("admin users:", e.message);
     res.status(e.status || 500).json({ error: e.message || "Gagal memuat daftar user." });
@@ -905,6 +939,40 @@ app.patch("/api/admin/users/:userId/access", requireAuth, requireCsrf, requireRo
   } catch (e) {
     console.error("admin user access:", e.message);
     res.status(e.status || 500).json({ error: e.message || "Gagal memperbarui akses." });
+  }
+});
+
+app.get("/api/admin/form-options", requireAuth, requireRoles("admin", "super_admin"), async (req, res) => {
+  try {
+    const force = req.query.refresh === "1" || req.query.refresh === "true";
+    const { catalog, rows, source } = await loadFormOptionsCatalog({ force });
+    res.json({
+      ok: true,
+      rows,
+      catalog,
+      source,
+      tabName: FORM_OPTIONS_TAB,
+      hubUrl: hubFormOptionsTabUrl()
+    });
+  } catch (e) {
+    console.error("admin form-options get:", e.message);
+    res.status(e.status || 500).json({ error: e.message || "Gagal memuat opsi form." });
+  }
+});
+
+app.put("/api/admin/form-options", requireAuth, requireCsrf, requireRoles("admin", "super_admin"), async (req, res) => {
+  try {
+    const saved = await saveFormOptionsCatalog(req.body?.rows);
+    res.json({
+      ok: true,
+      message: "Opsi form disimpan ke spreadsheet hub.",
+      rows: saved.rows,
+      catalog: saved.catalog,
+      hubUrl: hubFormOptionsTabUrl()
+    });
+  } catch (e) {
+    console.error("admin form-options put:", e.message);
+    res.status(e.status || 500).json({ error: e.message || "Gagal menyimpan opsi form." });
   }
 });
 
@@ -999,10 +1067,11 @@ async function buktiFilesMetaForPayload(buktiRaw) {
 async function submitTransaction(req, res, kind) {
   const files = req.files || [];
   const driveUpload = await inspectUploadFolder();
+  const { catalog } = await loadFormOptionsCatalog();
   const payload = normalizeTransactionBody(req.body);
   payload.tanggal = resolveTanggalPengeluaran(payload.tanggal);
   payload.pic = picFromSessionUser(req.user) || payload.pic;
-  const validationError = validateTransactionPayload(payload, kind, files, driveUpload.ready);
+  const validationError = validateTransactionPayload(payload, kind, files, driveUpload.ready, catalog);
   if (validationError) {
     return res.status(400).json({ error: validationError });
   }
@@ -1056,6 +1125,10 @@ async function submitBatchTransactions(req, res, kind) {
   if (!entitas) {
     return res.status(400).json({ error: "Entitas wajib (satu entitas untuk seluruh batch)." });
   }
+  const { catalog } = await loadFormOptionsCatalog();
+  if (!listValid(kind, "entities", entitas, catalog)) {
+    return res.status(400).json({ error: "Entitas tidak valid. Pilih dari daftar." });
+  }
 
   let items;
   try {
@@ -1083,7 +1156,7 @@ async function submitBatchTransactions(req, res, kind) {
     payload.tanggal = resolveTanggalPengeluaran(payload.tanggal);
     const files = filesByField[`bukti_${i}`] || [];
 
-    let validationError = validateTransactionPayload(payload, kind, files, driveUpload.ready);
+    let validationError = validateTransactionPayload(payload, kind, files, driveUpload.ready, catalog);
     if (validationError) {
       failed.push({ index: i + 1, error: validationError });
       continue;
@@ -1213,6 +1286,7 @@ async function reviseTransaction(req, res, kind) {
   }
   const files = req.files || [];
   const driveUpload = await inspectUploadFolder();
+  const { catalog } = await loadFormOptionsCatalog();
   let existing;
   try {
     existing = await getTransactionRow(kind, rowNumber);
@@ -1227,7 +1301,9 @@ async function reviseTransaction(req, res, kind) {
     { ...payload, bukti: buktiBaseline },
     kind,
     files,
-    driveUpload.ready
+    driveUpload.ready,
+    catalog,
+    { allowInactiveOptions: true }
   );
   if (validationError) {
     return res.status(400).json({ error: validationError });

@@ -32,7 +32,8 @@
     "Beban Wi-Fi & Internet",
     "Pengambilan Dana Bank",
     "Pengambilan Kas Kecil",
-    "Setoran Modal"
+    "Setoran Modal",
+    "Tarik Tunai"
   ],
   "kasKecil": [
     "Beban Alat Tulis Kantor",
